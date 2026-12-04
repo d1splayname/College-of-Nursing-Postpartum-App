@@ -67,7 +67,7 @@ def set_session_cookie(response: Response, token: str) -> None:
 
 
 # ====== HEALTH CHECK ENDPOINT ======
-@app.get("/health")
+@app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "time": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
 
