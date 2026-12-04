@@ -21,6 +21,7 @@ uvicorn main:app --host 0.0.0.0 --port 8080 --reload
 ```
 
 The API provides `/health`, `/api/signup`, `/api/login`, `/api/session`, and `/api/users`.
+The built Flutter website is served from the same server at `/`, using `build/web` for all web assets.
 
 ## Test
 

@@ -2,14 +2,17 @@ import sys
 import uvicorn
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.auth import create_token, hash_password, verify_password
 from app.database import Base, engine, get_db
@@ -33,6 +36,8 @@ app.add_middleware(
 )
 app.include_router(calendar_router)
 
+WEB_BUILD_DIR = Path(__file__).resolve().parent.parent / "build" / "web"
+
 
 @app.on_event("startup")
 def create_calendar_tables() -> None:
@@ -41,7 +46,28 @@ def create_calendar_tables() -> None:
 
 # ====== EXCEPTION HANDLERS ======
 @app.exception_handler(HTTPException)
-async def http_exception_handler(_, exc: HTTPException):
+async def http_exception_handler(request, exc: HTTPException):
+    if (
+        exc.status_code == status.HTTP_404_NOT_FOUND
+        and request.method == "GET"
+        and not request.url.path.startswith("/api/")
+        and (WEB_BUILD_DIR / "index.html").is_file()
+        and "text/html" in request.headers.get("accept", "")
+    ):
+        return FileResponse(WEB_BUILD_DIR / "index.html")
+    return PlainTextResponse(str(exc.detail), status_code=exc.status_code)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def starlette_http_exception_handler(request, exc: StarletteHTTPException):
+    if (
+        exc.status_code == status.HTTP_404_NOT_FOUND
+        and request.method == "GET"
+        and not request.url.path.startswith("/api/")
+        and (WEB_BUILD_DIR / "index.html").is_file()
+        and "text/html" in request.headers.get("accept", "")
+    ):
+        return FileResponse(WEB_BUILD_DIR / "index.html")
     return PlainTextResponse(str(exc.detail), status_code=exc.status_code)
 
 
@@ -94,6 +120,10 @@ def signup(payload: SignupRequest, response: Response, db: Session = Depends(get
     db.refresh(user)
     token = create_token(user.id, user.username, user.is_admin)
     set_session_cookie(response, token)
+
+    # create child
+    create_child(user, child_name="Default Child")
+
     return LoginResponse(token=token, user=public_user(user))
 
 
@@ -118,6 +148,15 @@ def users(db: Session = Depends(get_db)) -> list[PublicUser]:
 @app.get("/api/session", response_model=SessionResponse)
 def session(user: User = Depends(authenticated_user)) -> SessionResponse:
     return SessionResponse(user=public_user(user))
+
+# ====== CREATE CHILD ======
+@app.get("/api/child/create")
+def create_child(user: User = Depends(authenticated_user)) -> dict[str, str]:
+    return {"message": "child created successfully"}
+
+
+if WEB_BUILD_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=WEB_BUILD_DIR, html=True), name="web")
 
 
 if __name__ == "__main__":
